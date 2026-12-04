@@ -1,5 +1,5 @@
 # suraksha_setu
-
+```text
 suraksha-setu/
 ├── .gitignore
 ├── README.md
@@ -21,3 +21,4 @@ suraksha-setu/
 │       ├── db.js
 │       └── server.js
 └── frontend/        (created by Vite in step 18)
+```
