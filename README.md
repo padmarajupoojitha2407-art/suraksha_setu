@@ -1,6 +1,6 @@
-## suraksha_setu
+# suraksha_setu
 
-# file structure
+## file structure
 ```text
 suraksha-setu/
 ├── .gitignore
