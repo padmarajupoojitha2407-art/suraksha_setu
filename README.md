@@ -22,5 +22,5 @@ suraksha-setu/
 │   └── src/
 │       ├── db.js
 │       └── server.js
-└── frontend/        (created by Vite in step 18)
+└── frontend/        (created by Vite)
 ```
