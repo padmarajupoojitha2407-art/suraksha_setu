@@ -1,4 +1,6 @@
+import difflib
 import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -333,6 +335,79 @@ def ai_chat(request_id: int, data: ChatRequest, user: dbf.User = Depends(current
     else:
         reply = "I can stay with you while you seek help. Please tell the emergency operator what happened, your exact location and whether anyone is in immediate danger. I am a demo support assistant, not an emergency service."
     return {"reply": reply, "demo_mode": True, "disclaimer": "This scripted assistant does not provide medical advice or contact emergency services."}
+
+# General help chat for the citizen home and non-emergency screens (no case number needed).
+# Fixed answers on purpose: predictable and safe for seniors. A real AI chatbot is future work.
+CALL_FIRST = "If you have not called yet, call 112 now.\n\nWhile you wait:\n"
+SAFETY_NOTE = "\n\n(General first-aid guidance only, not a doctor's advice. Follow what the 112 operator tells you.)"
+
+# First-aid tips while waiting for help. General guidance (Indian Red Cross / St John-style basics).
+# TODO(team): have these checked by a doctor or first-aid trainer before the demo.
+FIRST_AID = [
+    (["heart attack", "heart", "chest pain", "chest"],
+     "• Sit down and rest. Do not walk around.\n• Loosen tight clothes.\n• Stay calm and breathe slowly.\n• Do not eat or drink anything.\n• Unlock the door and keep the phone near you.\n• If the person becomes unconscious and is not breathing, start CPR: push hard and fast in the centre of the chest."),
+    (["not breathing", "unconscious", "fainted", "faint", "collapsed", "cpr"],
+     "• Check if they respond and are breathing.\n• If breathing: turn them on their side so the airway stays clear.\n• If NOT breathing: start CPR. Push hard and fast in the centre of the chest, about 2 pushes per second.\n• Do not give water or food.\n• Keep going until help arrives."),
+    (["stroke", "face drooping", "slurred", "paralysis"],
+     "• Note the time the signs started. Tell the doctor.\n• Let them lie down with head and shoulders slightly raised.\n• Do not give food, water or medicine.\n• Loosen tight clothes and stay with them."),
+    (["bleeding", "blood", "cut", "wound"],
+     "• Press firmly on the wound with a clean cloth.\n• Keep pressing. Do not lift the cloth to check.\n• If blood soaks through, add another cloth on top.\n• Raise the injured part above the heart if possible.\n• Keep the person lying down and warm."),
+    (["burn", "burnt", "burned", "fire", "smoke"],
+     "• Get away from the fire and smoke first. Stay low under smoke.\n• Cool the burn under running tap water for 20 minutes.\n• Remove rings or tight items near the burn.\n• Do not apply ice, butter, toothpaste or oil.\n• Cover loosely with a clean cloth or cling film."),
+    (["breathing problem", "breathless", "breath", "asthma", "choking"],
+     "• Sit upright, leaning slightly forward. Do not lie down.\n• Take slow, steady breaths.\n• If they have an inhaler, help them use it.\n• Open windows for fresh air and loosen tight clothes.\n• If choking: give 5 firm back blows between the shoulder blades."),
+    (["fall", "fell", "fracture", "broken", "injury", "accident"],
+     "• Do not move the person if the head, neck or back may be hurt.\n• Keep the injured part still. Do not try to straighten it.\n• Press a clean cloth on any bleeding.\n• Keep them warm and talk to them calmly."),
+    (["snake", "bite", "dog bite"],
+     "• Keep the person calm and still.\n• Keep the bitten part below heart level.\n• Remove rings, watches and tight clothes.\n• Do not cut, suck or tie the bite.\n• For a dog bite: wash with soap and running water for 15 minutes."),
+    (["scared", "panic", "afraid", "anxious", "nervous", "alone"],
+     "• You are doing the right thing. Help is on the way.\n• Sit somewhere safe.\n• Breathe in slowly for 4 counts, hold for 4, breathe out for 4.\n• Call a family member or neighbour to be with you.\n• Keep your phone charged and near you."),
+    # Generic "what do I do while waiting" with no condition named.
+    (["survive", "survival", "tips", "what should i do", "what to do", "waiting", "first aid", "ambulance"],
+     "• Stay calm and keep the person still and comfortable.\n• Do not give food, water or medicine unless a doctor says so.\n• Loosen tight clothes.\n• Unlock the door and switch on the lights so the ambulance team can find you.\n• Keep the phone near you and your address ready.\n\nTell me what happened (heart attack, bleeding, burn, fall, breathing problem, unconscious) for specific steps."),
+]
+
+HELP_TOPICS = [
+    (["status", "update", "my request", "my complaint", "track"], None),  # answered from the database below
+    (["complaint", "non-emergency", "non emergency", "report", "problem"],
+     "To raise a complaint:\n1. Tap Non-Emergency on the home screen.\n2. Choose the type of problem.\n3. Describe what happened.\n4. Tap Submit.\nYou can check its status on your home screen."),
+    (["emergency", "police", "help now"],
+     "For urgent help, tap Emergency on the home screen and choose Police, Ambulance or Fire. If anyone is in danger, call 112 directly.\n\nWaiting for an ambulance? Tell me what happened (heart attack, bleeding, burn, fall, breathing problem) and I will give first-aid steps."),
+    (["password", "login", "log in", "sign in"],
+     "Use the email and password you signed up with. If you forgot them, ask a family member to help you create a new account."),
+    (["hello", "hi", "namaste", "hey", "thanks", "thank you"],
+     "Namaste! I can help you raise a complaint, check your request status, or give first-aid steps while you wait for help. What do you need?"),
+]
+HELP_MENU = ("I can help with:\n1) Raising a complaint\n2) Checking your request status\n3) Emergency help\n"
+             "Or tell me what happened (heart attack, bleeding, burn, fall, breathing problem) for first-aid steps.\nIf it is urgent, call 112.")
+
+
+def mentions(message: str, words: list[str]) -> bool:
+    """Whole-word match ("hi" not inside "which"), plus small spelling mistakes ("abulance")."""
+    tokens = re.findall(r"[a-z0-9]+", message)
+    for w in words:
+        if re.search(rf"\b{re.escape(w)}\b", message):
+            return True
+        if " " not in w and len(w) >= 5 and difflib.get_close_matches(w, tokens, n=1, cutoff=0.87):
+            return True
+    return False
+
+
+@app.post("/chat")
+def help_chat(data: ChatRequest, user: dbf.User = Depends(current_user), db: Session = Depends(get_db)):
+    message = data.message.lower().strip()
+    message = {"1": "complaint", "2": "status", "3": "emergency"}.get(message, message)  # menu numbers
+    for words, tips in FIRST_AID:          # first-aid comes first: a life may depend on it
+        if mentions(message, words):
+            return {"reply": CALL_FIRST + tips + SAFETY_NOTE}
+    for words, reply in HELP_TOPICS:
+        if mentions(message, words):
+            if reply is None:
+                latest = db.query(dbf.EmergencyRequest).filter_by(citizen_id=user.user_id).order_by(dbf.EmergencyRequest.created_at.desc()).first()
+                reply = (f"Your latest request SS-{latest.request_id:04d} ({latest.department}) is: {latest.status}."
+                         if latest else "You have no requests yet. Tap Emergency or Non-Emergency on the home screen to start one.")
+            return {"reply": reply}
+    return {"reply": HELP_MENU}
 
 @app.get("/areas")
 def bengaluru_areas():

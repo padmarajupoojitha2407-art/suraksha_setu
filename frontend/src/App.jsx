@@ -31,6 +31,8 @@ export default function App() {
   const [patientNote, setPatientNote] = useState('');
   const [chat, setChat] = useState([]);
   const [chatInput, setChatInput] = useState('');
+  const [helpChat, setHelpChat] = useState([]);
+  const [helpInput, setHelpInput] = useState('');
   const [nonEmergencyType, setNonEmergencyType] = useState('Street lighting');
   const [nonEmergencyDescription, setNonEmergencyDescription] = useState('');
   const [nonEmergencySubmitted, setNonEmergencySubmitted] = useState(false);
@@ -131,6 +133,13 @@ export default function App() {
     try { const result = await api(`/emergency/${selected.request_id}/chat`, { method:'POST', body:JSON.stringify({message}) }); setChat(old => [...old,{from:'assistant',text:result.reply}]); }
     catch (err) { setChat(old => [...old,{from:'assistant',text:err.message}]); }
   }
+  async function sendHelpChat(e) {
+    e.preventDefault(); if (!helpInput.trim()) return;
+    const message = helpInput; setHelpChat(old => [...old,{from:'you',text:message}]); setHelpInput('');
+    try { const result = await api('/chat', { method:'POST', body:JSON.stringify({message}) }); setHelpChat(old => [...old,{from:'assistant',text:result.reply}]); }
+    catch (err) { setHelpChat(old => [...old,{from:'assistant',text:err.message}]); }
+  }
+  const helpChatBox = <ChatBox chat={helpChat} input={helpInput} setInput={setHelpInput} onSend={sendHelpChat} greeting="Namaste! Ask me how to raise a complaint, check your request status, or get emergency help. If you are in danger, call 112 directly."/>;
 
   // Refresh case and patient updates automatically while a case is open.
   useEffect(() => {
@@ -155,7 +164,7 @@ export default function App() {
 
   const nav = <header className="topbar"><div className="brand"><span>✚</span> SURAKSHA SETU</div><div className="top-actions"><span>{user?.full_name} · {user?.role?.replace('_',' ')}</span><button className="outline" onClick={logout}>Log out</button></div></header>;
 
-  if (screen === 'citizenHome') return <div className="app-page">{nav}<main className="wrap"><div className="page-heading"><div><small>CITIZEN SAFETY PORTAL · BENGALURU</small><h1>How can we help today?</h1><p>Choose the service you need. Your submitted cases and updates stay in one place.</p></div></div><div className="choice-grid"><button className="choice emergency-choice" onClick={()=>setScreen('emergencyForm')}><span className="choice-icon">🚨</span><small>IMMEDIATE ASSISTANCE</small><h2>Emergency</h2><p>Police, ambulance or fire assistance for urgent situations.</p><b>Start emergency request →</b></button><button className="choice non-choice" onClick={()=>{setError('');setNonEmergencySubmitted(false);setScreen('nonEmergency');}}><span className="choice-icon">▤</span><small>GENERAL ASSISTANCE</small><h2>Non-Emergency</h2><p>Submit a general civic or safety concern for follow-up.</p><b>Report a concern →</b></button></div><section className="section"><div className="section-title"><div><small>YOUR ACTIVITY</small><h2>My requests</h2></div><button className="outline" onClick={loadCitizenRequests}>Refresh</button></div><RequestList requests={requests} onOpen={openCase}/></section>{error&&<p className="notice">{error}</p>}</main></div>;
+  if (screen === 'citizenHome') return <div className="app-page">{nav}<main className="wrap"><div className="page-heading"><div><small>CITIZEN SAFETY PORTAL · BENGALURU</small><h1>How can we help today?</h1><p>Choose the service you need. Your submitted cases and updates stay in one place.</p></div></div><div className="choice-grid"><button className="choice emergency-choice" onClick={()=>setScreen('emergencyForm')}><span className="choice-icon">🚨</span><small>IMMEDIATE ASSISTANCE</small><h2>Emergency</h2><p>Police, ambulance or fire assistance for urgent situations.</p><b>Start emergency request →</b></button><button className="choice non-choice" onClick={()=>{setError('');setNonEmergencySubmitted(false);setScreen('nonEmergency');}}><span className="choice-icon">▤</span><small>GENERAL ASSISTANCE</small><h2>Non-Emergency</h2><p>Submit a general civic or safety concern for follow-up.</p><b>Report a concern →</b></button></div><section className="section"><div className="section-title"><div><small>YOUR ACTIVITY</small><h2>My requests</h2></div><button className="outline" onClick={loadCitizenRequests}>Refresh</button></div><RequestList requests={requests} onOpen={openCase}/></section><section className="section">{helpChatBox}</section>{error&&<p className="notice">{error}</p>}</main></div>;
 
   if (screen === 'nonEmergency') return (
     <div className="app-page">
@@ -188,6 +197,7 @@ export default function App() {
             <button className="primary" onClick={()=>{setNonEmergencyDescription('');setScreen('citizenHome');}}>Return to dashboard</button>
           </section>
         )}
+        <div className="section">{helpChatBox}</div>
       </main>
     </div>
   );
@@ -206,4 +216,4 @@ export default function App() {
 function RequestList({requests,onOpen}) { if(!requests.length) return <div className="empty">No cases loaded yet. Press refresh to fetch records.</div>; return <div className="request-list">{requests.map(x=><button className="request-row" key={x.request_id} onClick={()=>onOpen(x)}><div><b>SS-{String(x.request_id).padStart(4,'0')} · {x.department}</b><p>{x.area}, {x.city} · {new Date(x.created_at).toLocaleString()}</p></div><span className="status-pill">{x.status}</span></button>)}</div>; }
 function Info({label,value}) { return <div className="info-row"><span>{label}</span><b>{value||'—'}</b></div>; }
 function Timeline({updates}) { return <div className="timeline">{updates.length?updates.map(x=><div className="timeline-item" key={x.update_id}><i/><div><b>{x.status}</b><p>{x.note}</p><small>{new Date(x.created_at).toLocaleString()}</small></div></div>):<p className="muted">No updates yet.</p>}</div>; }
-function ChatBox({chat,input,setInput,onSend}) { return <section className="panel chat-panel"><h3>Suraksha Support Assistant</h3><p className="fine">Scripted prototype support only. Not a medical professional or emergency dispatcher.</p><div className="chat-messages">{chat.length?chat.map((x,i)=><div className={`bubble ${x.from}`} key={i}>{x.text}</div>):<div className="bubble assistant">Hello. I can offer calm, general support while you contact the appropriate emergency service. If you are in immediate danger, call 112 directly.</div>}</div><form className="chat-form" onSubmit={onSend}><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Type a message…"/><button className="primary">Send</button></form></section>; }
+function ChatBox({chat,input,setInput,onSend,greeting}) { return <section className="panel chat-panel"><h3>Suraksha Support Assistant</h3><p className="fine">Scripted prototype support only. Not a medical professional or emergency dispatcher.</p><div className="chat-messages">{chat.length?chat.map((x,i)=><div className={`bubble ${x.from}`} style={{whiteSpace:'pre-line'}} key={i}>{x.text}</div>):<div className="bubble assistant">{greeting||'Hello. I can offer calm, general support while you contact the appropriate emergency service. If you are in immediate danger, call 112 directly.'}</div>}</div><form className="chat-form" onSubmit={onSend}><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Type a message…"/><button className="primary">Send</button></form></section>; }
